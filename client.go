@@ -848,9 +848,13 @@ func (sc *StreamController) Err() error {
 // ended, Write writes nothing and returns the request's error, or io.ErrClosedPipe if it succeeded.
 func (sc *StreamController) Write(p []byte) (int, error) {
 	n, err := sc.w.Write(p)
-	// After Close, the pipe reports io.ErrClosedPipe rather than the error the read side closed with.
-	if err != nil && sc.Err() != nil {
-		err = sc.Err()
+	if err != nil {
+		// A pipe error means the pipe is closed, so the request is ending. Wait for it, since the pipe may
+		// report io.ErrClosedPipe rather than the request's error.
+		<-sc.done
+		if sc.err != nil {
+			err = sc.err
+		}
 	}
 	return n, err
 }
