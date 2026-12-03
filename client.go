@@ -274,7 +274,7 @@ func (c *Client) Enroll(ctx context.Context, logger *slog.Logger, code string, h
 	}
 	if privkey == nil {
 		// The network's curve is one this build or mode can not use, so no keys were generated or offered for it.
-		return nil, nil, nil, nil, &APIError{e: fmt.Errorf("curve %s is not available in this build", r.Network.Curve), ReqID: reqID}
+		return nil, nil, nil, nil, &APIError{e: fmt.Errorf("curve %s: %w", r.Network.Curve, keys.ErrCurveUnavailable), ReqID: reqID}
 	}
 
 	trustedKeys, err := keys.TrustedKeysFromPEM(r.TrustedKeys)
@@ -347,6 +347,9 @@ func (c *Client) DoUpdate(ctx context.Context, creds keys.Credentials) ([]byte, 
 	// Set the correct keypair based on the current private key type
 	switch creds.PrivateKey.Unwrap().(type) {
 	case ed25519.PrivateKey:
+		if newKeys.HostEd25519PublicKey == nil {
+			return nil, nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
+		}
 		hostPubkeyPEM, err := newKeys.HostEd25519PublicKey.MarshalPEM()
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("failed to marshal Ed25519 public key: %s", err)
@@ -366,7 +369,7 @@ func (c *Client) DoUpdate(ctx context.Context, creds keys.Credentials) ([]byte, 
 		msg.NebulaPubkeyP256 = newKeys.NebulaP256PublicKeyPEM
 	case keys.RawMLDSA65Ed25519PrivateKey:
 		if newKeys.HostMLDSA65Ed25519PublicKey == nil {
-			return nil, nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrMLDSAUnavailable)
+			return nil, nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
 		}
 		hostPubkeyPEM, err := newKeys.HostMLDSA65Ed25519PublicKey.MarshalPEM()
 		if err != nil {
@@ -466,6 +469,9 @@ func (c *Client) DoConfigUpdate(ctx context.Context, creds keys.Credentials) ([]
 	// Set the correct keypair based on the current private key type
 	switch creds.PrivateKey.Unwrap().(type) {
 	case ed25519.PrivateKey:
+		if newKeys.HostEd25519PublicKey == nil {
+			return nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
+		}
 		hostPubkeyPEM, err := newKeys.HostEd25519PublicKey.MarshalPEM()
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to marshal Ed25519 public key: %s", err)
@@ -481,7 +487,7 @@ func (c *Client) DoConfigUpdate(ctx context.Context, creds keys.Credentials) ([]
 		msg.HostPubkeyP256 = hostPubkeyPEM
 	case keys.RawMLDSA65Ed25519PrivateKey:
 		if newKeys.HostMLDSA65Ed25519PublicKey == nil {
-			return nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrMLDSAUnavailable)
+			return nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
 		}
 		hostPubkeyPEM, err := newKeys.HostMLDSA65Ed25519PublicKey.MarshalPEM()
 		if err != nil {

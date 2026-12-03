@@ -31,6 +31,10 @@ const SignatureContext = "DEFINED API"
 // Go Cryptographic Module v1.0.0, which leave Nebula's hybrid curve out as well.
 var ErrMLDSAUnavailable = errors.New("ML-DSA is not available in this build")
 
+// ErrCurveUnavailable is returned when a network's curve has no keys in this process: the 25519 and hybrid curves
+// in FIPS 140 mode, where X25519 is not approved, and the hybrid curve in builds without ML-DSA.
+var ErrCurveUnavailable = errors.New("the network's curve is not available in this build or FIPS 140 mode")
+
 const HostMLDSA65Ed25519PublicKeyBanner = "DEFINED HOST MLDSA65 ED25519 PUBLIC KEY"
 const HostMLDSA65Ed25519PrivateKeyBanner = "DEFINED HOST MLDSA65 ED25519 PRIVATE KEY"
 

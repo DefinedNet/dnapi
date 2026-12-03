@@ -3,6 +3,7 @@ package keys
 import (
 	"crypto/fips140"
 	"testing"
+	"time"
 
 	"github.com/slackhq/nebula/cert"
 )
@@ -32,8 +33,11 @@ func TestNewFIPSAware(t *testing.T) {
 	}
 
 	// The hybrid curve's keys go with HybridAvailable, which is false under FIPS.
-	if HybridAvailable() == fips140.Enabled() {
-		t.Errorf("HybridAvailable() = %v with fips140.Enabled() = %v", HybridAvailable(), fips140.Enabled())
+	if HybridAvailable() && fips140.Enabled() {
+		t.Error("HybridAvailable() is true in FIPS 140 mode")
+	}
+	if HybridAvailable() != (mldsaAvailable && !fips140.Enabled()) {
+		t.Errorf("HybridAvailable() = %v with mldsaAvailable = %v, fips140.Enabled() = %v", HybridAvailable(), mldsaAvailable, fips140.Enabled())
 	}
 	if HybridAvailable() {
 		if len(k.NebulaX25519MLKEM768PublicKeyPEM) == 0 || len(k.NebulaX25519MLKEM768PrivateKeyPEM) == 0 {
@@ -145,9 +149,8 @@ func TestMLDSA65Ed25519(t *testing.T) {
 		t.Error("signature verified under another key")
 	}
 
-	// A CA on the hybrid curve has a key of the same form. Its signature of a certificate is made with an empty
-	// context, so a signature made here, under SignatureContext, must not verify as one: sign a CA certificate's
-	// signing input the way the API signs messages and check Nebula refuses it.
+	// A CA on the hybrid curve has a key of the same form, which signs API messages under SignatureContext and
+	// certificates, through Nebula, under an empty context.
 	caPub, caPriv, err := cert.GenerateSigningKeypair(cert.Curve_Ed25519_MLKEM768_MLDSA65)
 	if err != nil {
 		t.Fatal(err)
@@ -169,5 +172,38 @@ func TestMLDSA65Ed25519(t *testing.T) {
 	}
 	if tks, err := TrustedKeysFromPEM(tkPEM); err != nil || len(tks) != 1 {
 		t.Fatalf("TrustedKeysFromPEM: %d keys, err %v", len(tks), err)
+	}
+
+	// Neither signature stands in for the other. A certificate signed the way the API signs messages is one Nebula
+	// refuses, and Nebula's signature of a certificate does not verify as a signature of the same bytes here.
+	tbs := &cert.TBSCertificate{
+		Version:   cert.Version2,
+		Curve:     cert.Curve_Ed25519_MLKEM768_MLDSA65,
+		Name:      "ca",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(time.Hour),
+		PublicKey: caPub,
+		IsCA:      true,
+	}
+	var signingInput []byte
+	forged, err := tbs.SignWith(nil, tbs.Curve, func(b []byte) ([]byte, error) {
+		signingInput = b
+		return SignMLDSA65Ed25519(caPriv, b)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forged.CheckSignature(caPub) {
+		t.Error("a signature made under SignatureContext verified as a certificate's")
+	}
+	genuine, err := tbs.Sign(nil, tbs.Curve, caPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !genuine.CheckSignature(caPub) {
+		t.Fatal("Nebula's own signature of the certificate did not verify")
+	}
+	if tk.Verify(signingInput, genuine.Signature()) {
+		t.Error("a certificate's signature verified as a signature made under SignatureContext")
 	}
 }
