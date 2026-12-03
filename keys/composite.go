@@ -1,6 +1,8 @@
 package keys
 
 import (
+	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -13,13 +15,15 @@ import (
 // composite host key, and the API signs its responses with the network's CAs, whose keys are that composite.
 //
 // Keys and signatures are laid out as RFC 10073 serializes them, ML-DSA-65 first: a public key is the ML-DSA-65 key
-// (1952 bytes) followed by the Ed25519 key (32), a signature the ML-DSA-65 signature (3309) followed by the Ed25519
-// signature (64), and a private key the ML-DSA-65 seed (32) followed by the Ed25519 seed (32). This is also the layout
-// of a Nebula CA key on the curve.
+// followed by the Ed25519 key, a signature the ML-DSA-65 signature followed by the Ed25519 signature, and a private
+// key the ML-DSA-65 seed followed by the Ed25519 seed. This is also the layout of a Nebula CA key on the curve.
+//
+// The sizes are constants of crypto/mldsa, which every build has even where its functions are missing, see
+// ErrMLDSAUnavailable.
 const (
-	MLDSA65Ed25519PublicKeySize  = 1952 + 32
-	MLDSA65Ed25519PrivateKeySize = 32 + 32
-	MLDSA65Ed25519SignatureSize  = 3309 + 64
+	MLDSA65Ed25519PublicKeySize  = mldsa.MLDSA65PublicKeySize + ed25519.PublicKeySize
+	MLDSA65Ed25519PrivateKeySize = mldsa.PrivateKeySize + ed25519.SeedSize
+	MLDSA65Ed25519SignatureSize  = mldsa.MLDSA65SignatureSize + ed25519.SignatureSize
 )
 
 // SignatureContext is the RFC 10073 ctx of every composite signature made for the DN API, by hosts and by CAs alike.
