@@ -12,7 +12,7 @@ import (
 )
 
 // TrustedKey is an interface used to generically verify signatures returned
-// from the DN API regardless of whether the key is P256 or 25519.
+// from the DN API regardless of the network curve.
 type TrustedKey interface {
 	Verify(data []byte, sig []byte) bool
 	Unwrap() any
@@ -25,6 +25,8 @@ func NewTrustedKey(k any) (TrustedKey, error) {
 		return P256TrustedKey{k}, nil
 	case ed25519.PublicKey:
 		return Ed25519TrustedKey{k}, nil
+	case RawMLDSA65Ed25519PublicKey:
+		return MLDSA65Ed25519TrustedKey{k}, nil
 	default:
 		return nil, fmt.Errorf("unsupported private key type: %T", k)
 	}

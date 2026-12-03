@@ -2106,6 +2106,7 @@ func TestSignedResponseV2(t *testing.T) {
 		// Hosts enrolled before prefixed IDs keep this spelling, which the API echoes as sent.
 		{message.NetworkCurve25519, "3q2-7_7erb7v7q3e3q2-7w"},
 		{message.NetworkCurveP256, "3q2-7_7erb7v7q3e3q2-7w"},
+		{message.NetworkCurveEd25519MLKEM768MLDSA65, "host-YQ5WCXXPRTTXV2XDQZSKN5BWYQ"},
 	} {
 		curve := tt.curve
 		t.Run(string(curve)+"/"+tt.hostID, func(t *testing.T) {
@@ -2121,6 +2122,13 @@ func TestSignedResponseV2(t *testing.T) {
 				var priv *ecdsa.PrivateKey
 				ca, priv = dnapitest.NebulaCACertP256()
 				caKey = keys.P256PrivateKey{PrivateKey: priv}
+			} else if curve == message.NetworkCurveEd25519MLKEM768MLDSA65 {
+				if !keys.HybridAvailable() {
+					t.Skip("the hybrid curve is not available in this build")
+				}
+				var priv keys.RawMLDSA65Ed25519PrivateKey
+				ca, priv = dnapitest.NebulaCACertHybrid()
+				caKey = keys.MLDSA65Ed25519PrivateKey{RawMLDSA65Ed25519PrivateKey: priv}
 			} else {
 				var priv ed25519.PrivateKey
 				ca, priv = dnapitest.NebulaCACert()

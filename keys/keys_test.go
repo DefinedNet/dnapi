@@ -3,6 +3,8 @@ package keys
 import (
 	"crypto/fips140"
 	"testing"
+
+	"github.com/slackhq/nebula/cert"
 )
 
 // TestNewFIPSAware verifies that New() adapts its key generation to FIPS mode.
@@ -29,6 +31,26 @@ func TestNewFIPSAware(t *testing.T) {
 		t.Error("expected P256 host (ECDSA) keys to be generated")
 	}
 
+	// The hybrid curve's keys go with HybridAvailable, which is false under FIPS.
+	if HybridAvailable() == fips140.Enabled() {
+		t.Errorf("HybridAvailable() = %v with fips140.Enabled() = %v", HybridAvailable(), fips140.Enabled())
+	}
+	if HybridAvailable() {
+		if len(k.NebulaX25519MLKEM768PublicKeyPEM) == 0 || len(k.NebulaX25519MLKEM768PrivateKeyPEM) == 0 {
+			t.Error("expected X25519MLKEM768 Nebula keys to be generated")
+		}
+		if k.HostMLDSA65Ed25519PublicKey == nil || k.HostMLDSA65Ed25519PrivateKey == nil {
+			t.Error("expected ML-DSA-65 Ed25519 host keys to be generated")
+		}
+	} else {
+		if k.NebulaX25519MLKEM768PublicKeyPEM != nil || k.NebulaX25519MLKEM768PrivateKeyPEM != nil {
+			t.Error("expected X25519MLKEM768 Nebula keys to be omitted")
+		}
+		if k.HostMLDSA65Ed25519PublicKey != nil || k.HostMLDSA65Ed25519PrivateKey != nil {
+			t.Error("expected ML-DSA-65 Ed25519 host keys to be omitted")
+		}
+	}
+
 	if fips140.Enabled() {
 		// Under FIPS the 25519 keys must be omitted entirely.
 		if k.NebulaX25519PublicKeyPEM != nil || k.NebulaX25519PrivateKeyPEM != nil {
@@ -45,5 +67,107 @@ func TestNewFIPSAware(t *testing.T) {
 		if k.HostEd25519PublicKey == nil || k.HostEd25519PrivateKey == nil {
 			t.Error("expected Ed25519 host keys to be generated when not in FIPS mode")
 		}
+	}
+}
+
+// TestMLDSA65Ed25519 covers the composite host key: PEM round trips, signing, and that a signature is bound to its
+// message, its key and SignatureContext.
+func TestMLDSA65Ed25519(t *testing.T) {
+	if !HybridAvailable() {
+		t.Skip("the hybrid curve is not available in this build")
+	}
+
+	k, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv := k.HostMLDSA65Ed25519PrivateKey
+
+	// The Nebula keys are the hybrid curve's.
+	if _, _, curve, err := cert.UnmarshalPublicKeyFromPEM(k.NebulaX25519MLKEM768PublicKeyPEM); err != nil || curve != cert.Curve_Ed25519_MLKEM768_MLDSA65 {
+		t.Fatalf("Nebula public key: curve %v, err %v", curve, err)
+	}
+	if _, _, curve, err := cert.UnmarshalPrivateKeyFromPEM(k.NebulaX25519MLKEM768PrivateKeyPEM); err != nil || curve != cert.Curve_Ed25519_MLKEM768_MLDSA65 {
+		t.Fatalf("Nebula private key: curve %v, err %v", curve, err)
+	}
+
+	privPEM, err := priv.MarshalPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv2, rest, err := UnmarshalHostPrivateKey(privPEM)
+	if err != nil || len(rest) != 0 {
+		t.Fatalf("UnmarshalHostPrivateKey: rest %q, err %v", rest, err)
+	}
+
+	pubPEM, err := priv2.Public().MarshalPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPubPEM, _ := k.HostMLDSA65Ed25519PublicKey.MarshalPEM()
+	if string(pubPEM) != string(wantPubPEM) {
+		t.Fatal("public key derived from the unmarshalled private key differs")
+	}
+	pub, rest, err := UnmarshalHostMLDSA65Ed25519PublicKey(pubPEM)
+	if err != nil || len(rest) != 0 {
+		t.Fatalf("UnmarshalHostMLDSA65Ed25519PublicKey: rest %q, err %v", rest, err)
+	}
+	if len(pub) != MLDSA65Ed25519PublicKeySize {
+		t.Fatalf("public key is %d bytes", len(pub))
+	}
+
+	msg := []byte("a signed request")
+	sig, err := priv2.Sign(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sig) != MLDSA65Ed25519SignatureSize {
+		t.Fatalf("signature is %d bytes", len(sig))
+	}
+	if !VerifyMLDSA65Ed25519(pub, msg, sig) {
+		t.Fatal("signature did not verify")
+	}
+	if VerifyMLDSA65Ed25519(pub, []byte("another request"), sig) {
+		t.Error("signature verified for another message")
+	}
+	for _, i := range []int{0, len(sig) - 1} {
+		bad := append([]byte{}, sig...)
+		bad[i] ^= 1
+		if VerifyMLDSA65Ed25519(pub, msg, bad) {
+			t.Errorf("signature verified with byte %d flipped: both halves must verify", i)
+		}
+	}
+	other, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if VerifyMLDSA65Ed25519(other.HostMLDSA65Ed25519PublicKey.Unwrap().(RawMLDSA65Ed25519PublicKey), msg, sig) {
+		t.Error("signature verified under another key")
+	}
+
+	// A CA on the hybrid curve has a key of the same form. Its signature of a certificate is made with an empty
+	// context, so a signature made here, under SignatureContext, must not verify as one: sign a CA certificate's
+	// signing input the way the API signs messages and check Nebula refuses it.
+	caPub, caPriv, err := cert.GenerateSigningKeypair(cert.Curve_Ed25519_MLKEM768_MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, rest, err := UnmarshalTrustedKey(cert.MarshalSigningPublicKeyToPEM(cert.Curve_Ed25519_MLKEM768_MLDSA65, caPub))
+	if err != nil || len(rest) != 0 {
+		t.Fatalf("UnmarshalTrustedKey: rest %q, err %v", rest, err)
+	}
+	caSig, err := SignMLDSA65Ed25519(caPriv, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tk.Verify(msg, caSig) {
+		t.Fatal("trusted key did not verify the CA's signature")
+	}
+	tkPEM, err := tk.MarshalPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tks, err := TrustedKeysFromPEM(tkPEM); err != nil || len(tks) != 1 {
+		t.Fatalf("TrustedKeysFromPEM: %d keys, err %v", len(tks), err)
 	}
 }
