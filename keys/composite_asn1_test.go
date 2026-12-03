@@ -93,14 +93,12 @@ func TestCompositeX509FormsMatchRFC10073(t *testing.T) {
 	}
 
 	// The vector's private key is the one of its public key.
-	if mldsaAvailable {
-		own, err := mldsa65Ed25519PublicKey(v.SK)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(own, v.PK) {
-			t.Error("the vector's private key derives another public key")
-		}
+	own, err := mldsa65Ed25519PublicKey(v.SK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(own, v.PK) {
+		t.Error("the vector's private key derives another public key")
 	}
 }
 
@@ -156,17 +154,14 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 		}
 	}
 
-	// RFC 10073 leaves the public key optional in the private key's form. Its own is accepted; another's is not,
-	// where this build can tell.
+	// RFC 10073 leaves the public key optional in the private key's form. Its own is accepted; another's is not.
 	withPK := marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(v.PK)})
 	if sk, err := parsePKCS8MLDSA65Ed25519PrivateKey(withPK); err != nil || !bytes.Equal(sk, v.SK) {
 		t.Errorf("private key carrying its public key: %v", err)
 	}
-	if mldsaAvailable {
-		withOther := marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(otherPK)})
-		if _, err := parsePKCS8MLDSA65Ed25519PrivateKey(withOther); err == nil {
-			t.Error("private key carrying another key's public key was accepted")
-		}
+	withOther := marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(otherPK)})
+	if _, err := parsePKCS8MLDSA65Ed25519PrivateKey(withOther); err == nil {
+		t.Error("private key carrying another key's public key was accepted")
 	}
 
 	// The marshallers refuse keys of the wrong size too.

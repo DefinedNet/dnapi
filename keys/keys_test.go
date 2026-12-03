@@ -36,8 +36,8 @@ func TestNewFIPSAware(t *testing.T) {
 	if HybridAvailable() && fips140.Enabled() {
 		t.Error("HybridAvailable() is true in FIPS 140 mode")
 	}
-	if HybridAvailable() != (mldsaAvailable && !fips140.Enabled()) {
-		t.Errorf("HybridAvailable() = %v with mldsaAvailable = %v, fips140.Enabled() = %v", HybridAvailable(), mldsaAvailable, fips140.Enabled())
+	if HybridAvailable() == fips140.Enabled() {
+		t.Errorf("HybridAvailable() = %v with fips140.Enabled() = %v", HybridAvailable(), fips140.Enabled())
 	}
 	if HybridAvailable() {
 		if len(k.NebulaX25519MLKEM768PublicKeyPEM) == 0 || len(k.NebulaX25519MLKEM768PrivateKeyPEM) == 0 {

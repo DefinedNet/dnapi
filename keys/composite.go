@@ -2,12 +2,11 @@ package keys
 
 import (
 	"crypto/ed25519"
+	"crypto/fips140"
 	"crypto/mldsa"
 	"encoding/pem"
 	"errors"
 	"fmt"
-
-	"github.com/slackhq/nebula/cert"
 )
 
 // Networks on Nebula's hybrid post-quantum curve, cert.Curve_Ed25519_MLKEM768_MLDSA65, sign with the composite of
@@ -19,9 +18,6 @@ import (
 // key the ML-DSA-65 seed followed by the Ed25519 seed. This is also the layout of a Nebula CA key on the curve, and
 // what the Raw types hold. In PEM a host key is wrapped in its X.509 form, see composite_asn1.go; a trusted key is a
 // Nebula CA's public key and is written as Nebula writes it, bare.
-//
-// The sizes are constants of crypto/mldsa, which every build has even where its functions are missing, see
-// ErrMLDSAUnavailable.
 const (
 	MLDSA65Ed25519PublicKeySize  = mldsa.MLDSA65PublicKeySize + ed25519.PublicKeySize
 	MLDSA65Ed25519PrivateKeySize = mldsa.PrivateKeySize + ed25519.SeedSize
@@ -33,13 +29,9 @@ const (
 // signature of a certificate, nor the reverse.
 const SignatureContext = "DEFINED API"
 
-// ErrMLDSAUnavailable is returned for composite keys by builds that can not run ML-DSA: those against the FIPS 140-3
-// Go Cryptographic Module v1.0.0, which leave Nebula's hybrid curve out as well.
-var ErrMLDSAUnavailable = errors.New("ML-DSA is not available in this build")
-
 // ErrCurveUnavailable is returned when a network's curve has no keys in this process: the 25519 and hybrid curves
-// in FIPS 140 mode, where X25519 is not approved, and the hybrid curve in builds without ML-DSA.
-var ErrCurveUnavailable = errors.New("the network's curve is not available in this build or FIPS 140 mode")
+// in FIPS 140 mode, where X25519 is not approved.
+var ErrCurveUnavailable = errors.New("the network's curve is not available in FIPS 140 mode")
 
 const HostMLDSA65Ed25519PublicKeyBanner = "DEFINED HOST MLDSA65 ED25519 PUBLIC KEY"
 const HostMLDSA65Ed25519PrivateKeyBanner = "DEFINED HOST MLDSA65 ED25519 PRIVATE KEY"
@@ -53,10 +45,13 @@ type RawMLDSA65Ed25519PublicKey []byte
 // RawMLDSA65Ed25519PrivateKey is a composite private key: the ML-DSA-65 seed followed by the Ed25519 seed.
 type RawMLDSA65Ed25519PrivateKey []byte
 
-// HybridAvailable reports whether this build and process can use Nebula's hybrid curve and the composite host keys
-// that go with it. It is false for builds without ML-DSA, and in FIPS 140 mode, where X25519 is not approved.
+// HybridAvailable reports whether this process can use Nebula's hybrid curve and the composite host keys that go
+// with it. It is false in FIPS 140 mode, where the curve's X25519 is not approved, as the 25519 curve's is not.
+//
+// ML-DSA itself is taken to be there: every Go Cryptographic Module from v1.26.0 on has it. A build against v1.0.0,
+// which does not, fails where it is first asked to sign or verify.
 func HybridAvailable() bool {
-	return mldsaAvailable && cert.Curve_Ed25519_MLKEM768_MLDSA65.Known() && !fipsEnabled()
+	return !fips140.Enabled()
 }
 
 // MLDSA65Ed25519PublicKey is a wrapper around a composite public key that implements the PublicKey interface.
@@ -89,7 +84,7 @@ func (k MLDSA65Ed25519PrivateKey) MarshalPEM() ([]byte, error) {
 	return MarshalHostMLDSA65Ed25519PrivateKey(k.RawMLDSA65Ed25519PrivateKey)
 }
 
-// Public returns the key's public key, or nil if the key is malformed or the build has no ML-DSA.
+// Public returns the key's public key, or nil if the key is malformed.
 func (k MLDSA65Ed25519PrivateKey) Public() PublicKey {
 	pub, err := mldsa65Ed25519PublicKey(k.RawMLDSA65Ed25519PrivateKey)
 	if err != nil {
@@ -136,8 +131,7 @@ func MarshalHostMLDSA65Ed25519PrivateKey(k RawMLDSA65Ed25519PrivateKey) ([]byte,
 	return pem.EncodeToMemory(&pem.Block{Type: HostMLDSA65Ed25519PrivateKeyBanner, Bytes: b}), nil
 }
 
-// UnmarshalHostMLDSA65Ed25519PublicKey reads a composite host public key. Its length is checked in every build; that
-// its ML-DSA-65 half is well formed, only in builds with ML-DSA.
+// UnmarshalHostMLDSA65Ed25519PublicKey reads a composite host public key, and checks its ML-DSA-65 half is well formed.
 func UnmarshalHostMLDSA65Ed25519PublicKey(b []byte) (RawMLDSA65Ed25519PublicKey, []byte, error) {
 	k, r := pem.Decode(b)
 	if k == nil {

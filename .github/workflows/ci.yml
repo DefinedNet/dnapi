@@ -46,8 +46,10 @@ jobs:
       # Exercises the FIPS branch of keys.New() (P256-only key generation).
       # In fips140=only mode crypto/ecdh rejects X25519, so this also guards
       # against a regression that would break enrollment for FIPS builds.
+      # v1.26.0 is the first Go Cryptographic Module with ML-DSA, which the
+      # composite host keys need; v1.0.0 has none.
       - name: Run FIPS key-generation tests
-        run: GOFIPS140=v1.0.0 GODEBUG=fips140=only go test ./keys/...
+        run: GOFIPS140=v1.26.0 GODEBUG=fips140=only go test ./keys/...
 
       - name: Report failures to Slack
         if: ${{ always() && github.ref == 'refs/heads/main' }}

@@ -1,10 +1,7 @@
-//go:build !fips140v1.0
-
 package keys
 
 import (
 	"crypto/ed25519"
-	"crypto/fips140"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha512"
@@ -12,10 +9,6 @@ import (
 
 	"github.com/slackhq/nebula/cert"
 )
-
-const mldsaAvailable = true
-
-func fipsEnabled() bool { return fips140.Enabled() }
 
 // compositeMessage returns M' of RFC 10073 §3.2 for message m under SignatureContext:
 // Prefix || Label || len(ctx) || ctx || SHA-512(m).

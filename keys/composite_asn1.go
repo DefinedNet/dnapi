@@ -91,8 +91,7 @@ func marshalPKCS8MLDSA65Ed25519PrivateKey(k RawMLDSA65Ed25519PrivateKey) ([]byte
 }
 
 // parsePKCS8MLDSA65Ed25519PrivateKey reads the DER PKCS #8 form of a composite private key. RFC 10073 leaves the
-// public key optional in it; one that is there must be the right length, and, in a build with ML-DSA, the private
-// key's own.
+// public key optional in it; one that is there must be the private key's own.
 func parsePKCS8MLDSA65Ed25519PrivateKey(der []byte) (RawMLDSA65Ed25519PrivateKey, error) {
 	var key oneAsymmetricKey
 	if rest, err := asn1.Unmarshal(der, &key); err != nil {
@@ -119,7 +118,7 @@ func parsePKCS8MLDSA65Ed25519PrivateKey(der []byte) (RawMLDSA65Ed25519PrivateKey
 		if key.PublicKey.BitLength != 8*MLDSA65Ed25519PublicKeySize || len(pub) != MLDSA65Ed25519PublicKeySize {
 			return nil, errors.New("failed to parse private key: its public key is not an ML-DSA-65 Ed25519 public key")
 		}
-		if own, err := mldsa65Ed25519PublicKey(k); err == nil && !bytes.Equal(own, pub) {
+		if own, err := mldsa65Ed25519PublicKey(k); err != nil || !bytes.Equal(own, pub) {
 			return nil, errors.New("failed to parse private key: its public key is not the private key's")
 		}
 	}
