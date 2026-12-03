@@ -16,7 +16,9 @@ import (
 //
 // Keys and signatures are laid out as RFC 10073 serializes them, ML-DSA-65 first: a public key is the ML-DSA-65 key
 // followed by the Ed25519 key, a signature the ML-DSA-65 signature followed by the Ed25519 signature, and a private
-// key the ML-DSA-65 seed followed by the Ed25519 seed. This is also the layout of a Nebula CA key on the curve.
+// key the ML-DSA-65 seed followed by the Ed25519 seed. This is also the layout of a Nebula CA key on the curve, and
+// what the Raw types hold. In PEM a host key is wrapped in its X.509 form, see composite_asn1.go; a trusted key is a
+// Nebula CA's public key and is written as Nebula writes it, bare.
 //
 // The sizes are constants of crypto/mldsa, which every build has even where its functions are missing, see
 // ErrMLDSAUnavailable.
@@ -114,18 +116,24 @@ func (key MLDSA65Ed25519TrustedKey) MarshalPEM() ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: nebulaMLDSA65Ed25519PublicKeyBanner, Bytes: key.PublicKey}), nil
 }
 
+// MarshalHostMLDSA65Ed25519PublicKey returns a composite host public key in PEM: its SubjectPublicKeyInfo, as the
+// other host public keys are theirs.
 func MarshalHostMLDSA65Ed25519PublicKey(k RawMLDSA65Ed25519PublicKey) ([]byte, error) {
-	if len(k) != MLDSA65Ed25519PublicKeySize {
-		return nil, fmt.Errorf("key was not %d bytes, is invalid ML-DSA-65 Ed25519 public key", MLDSA65Ed25519PublicKeySize)
+	b, err := marshalPKIXMLDSA65Ed25519PublicKey(k)
+	if err != nil {
+		return nil, err
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: HostMLDSA65Ed25519PublicKeyBanner, Bytes: k}), nil
+	return pem.EncodeToMemory(&pem.Block{Type: HostMLDSA65Ed25519PublicKeyBanner, Bytes: b}), nil
 }
 
+// MarshalHostMLDSA65Ed25519PrivateKey returns a composite host private key in PEM: its PKCS #8 form, as the Ed25519
+// host private key is its.
 func MarshalHostMLDSA65Ed25519PrivateKey(k RawMLDSA65Ed25519PrivateKey) ([]byte, error) {
-	if len(k) != MLDSA65Ed25519PrivateKeySize {
-		return nil, fmt.Errorf("key was not %d bytes, is invalid ML-DSA-65 Ed25519 private key", MLDSA65Ed25519PrivateKeySize)
+	b, err := marshalPKCS8MLDSA65Ed25519PrivateKey(k)
+	if err != nil {
+		return nil, err
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: HostMLDSA65Ed25519PrivateKeyBanner, Bytes: k}), nil
+	return pem.EncodeToMemory(&pem.Block{Type: HostMLDSA65Ed25519PrivateKeyBanner, Bytes: b}), nil
 }
 
 // UnmarshalHostMLDSA65Ed25519PublicKey reads a composite host public key. Its length is checked in every build; that
@@ -138,10 +146,14 @@ func UnmarshalHostMLDSA65Ed25519PublicKey(b []byte) (RawMLDSA65Ed25519PublicKey,
 	if k.Type != HostMLDSA65Ed25519PublicKeyBanner {
 		return nil, r, fmt.Errorf("bytes did not contain a proper DN ML-DSA-65 Ed25519 public key banner")
 	}
-	if err := checkMLDSA65Ed25519PublicKey(k.Bytes); err != nil {
+	pub, err := parsePKIXMLDSA65Ed25519PublicKey(k.Bytes)
+	if err != nil {
 		return nil, r, err
 	}
-	return RawMLDSA65Ed25519PublicKey(k.Bytes), r, nil
+	if err := checkMLDSA65Ed25519PublicKey(pub); err != nil {
+		return nil, r, err
+	}
+	return pub, r, nil
 }
 
 func UnmarshalHostMLDSA65Ed25519PrivateKey(b []byte) (RawMLDSA65Ed25519PrivateKey, []byte, error) {
@@ -152,10 +164,11 @@ func UnmarshalHostMLDSA65Ed25519PrivateKey(b []byte) (RawMLDSA65Ed25519PrivateKe
 	if k.Type != HostMLDSA65Ed25519PrivateKeyBanner {
 		return nil, r, fmt.Errorf("bytes did not contain a proper DN ML-DSA-65 Ed25519 private key banner")
 	}
-	if len(k.Bytes) != MLDSA65Ed25519PrivateKeySize {
-		return nil, r, fmt.Errorf("key was not %d bytes, is invalid ML-DSA-65 Ed25519 private key", MLDSA65Ed25519PrivateKeySize)
+	priv, err := parsePKCS8MLDSA65Ed25519PrivateKey(k.Bytes)
+	if err != nil {
+		return nil, r, err
 	}
-	return RawMLDSA65Ed25519PrivateKey(k.Bytes), r, nil
+	return priv, r, nil
 }
 
 // compositePrefix is the Prefix of every RFC 10073 composite signature (§2.2), and mldsa65Ed25519Label the Label of
