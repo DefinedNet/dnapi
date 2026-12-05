@@ -32,14 +32,8 @@ func TestNewFIPSAware(t *testing.T) {
 		t.Error("expected P256 host (ECDSA) keys to be generated")
 	}
 
-	// The hybrid curve's keys go with HybridAvailable, which is false under FIPS.
-	if HybridAvailable() && fips140.Enabled() {
-		t.Error("HybridAvailable() is true in FIPS 140 mode")
-	}
-	if HybridAvailable() == fips140.Enabled() {
-		t.Errorf("HybridAvailable() = %v with fips140.Enabled() = %v", HybridAvailable(), fips140.Enabled())
-	}
-	if HybridAvailable() {
+	// The hybrid curve pairs X25519 with ML-KEM-768, so it is omitted under FIPS as 25519 is.
+	if !fips140.Enabled() {
 		if len(k.NebulaX25519MLKEM768PublicKeyPEM) == 0 || len(k.NebulaX25519MLKEM768PrivateKeyPEM) == 0 {
 			t.Error("expected X25519MLKEM768 Nebula keys to be generated")
 		}
@@ -77,8 +71,8 @@ func TestNewFIPSAware(t *testing.T) {
 // TestMLDSA65Ed25519 covers the composite host key: PEM round trips, signing, and that a signature is bound to its
 // message, its key and SignatureContext.
 func TestMLDSA65Ed25519(t *testing.T) {
-	if !HybridAvailable() {
-		t.Skip("the hybrid curve is not available in this build")
+	if fips140.Enabled() {
+		t.Skip("the hybrid curve is not available in FIPS 140 mode")
 	}
 
 	k, err := New()

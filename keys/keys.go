@@ -29,7 +29,7 @@ type Keys struct {
 	HostP256PublicKey       PublicKey  // ECDSA (DN API)
 	HostP256PrivateKey      PrivateKey // ECDSA (DN API)
 
-	// Ed25519_MLKEM768_MLDSA65 Curve. Nil when HybridAvailable is false.
+	// Ed25519_MLKEM768_MLDSA65 Curve. Nil in FIPS 140 mode.
 	NebulaX25519MLKEM768PublicKeyPEM  []byte     // X25519 and ML-KEM-768 (Nebula)
 	NebulaX25519MLKEM768PrivateKeyPEM []byte     // X25519 and ML-KEM-768 (Nebula)
 	HostMLDSA65Ed25519PublicKey       PublicKey  // ML-DSA-65 and Ed25519 composite (DN API)
@@ -92,7 +92,7 @@ func New() (*Keys, error) {
 	// The hybrid curve pairs X25519 with ML-KEM-768, so it is no more
 	// available under FIPS than 25519 is. The DN API accepts an enroll
 	// request that omits these keys as well.
-	if HybridAvailable() {
+	if !fips140.Enabled() {
 		nebulaPublicKeyPEM, nebulaPrivateKeyPEM, hostPublicKey, hostPrivateKey, err := newKeysHybrid()
 		if err != nil {
 			return nil, err

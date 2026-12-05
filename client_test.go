@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -2123,8 +2124,8 @@ func TestSignedResponseV2(t *testing.T) {
 				ca, priv = dnapitest.NebulaCACertP256()
 				caKey = keys.P256PrivateKey{PrivateKey: priv}
 			} else if curve == message.NetworkCurveEd25519MLKEM768MLDSA65 {
-				if !keys.HybridAvailable() {
-					t.Skip("the hybrid curve is not available in this build")
+				if fips140.Enabled() {
+					t.Skip("the hybrid curve is not available in FIPS 140 mode")
 				}
 				var priv keys.RawMLDSA65Ed25519PrivateKey
 				ca, priv = dnapitest.NebulaCACertHybrid()

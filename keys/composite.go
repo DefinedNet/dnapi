@@ -2,7 +2,6 @@ package keys
 
 import (
 	"crypto/ed25519"
-	"crypto/fips140"
 	"crypto/mldsa"
 	"encoding/pem"
 	"errors"
@@ -44,15 +43,6 @@ type RawMLDSA65Ed25519PublicKey []byte
 
 // RawMLDSA65Ed25519PrivateKey is a composite private key: the ML-DSA-65 seed followed by the Ed25519 seed.
 type RawMLDSA65Ed25519PrivateKey []byte
-
-// HybridAvailable reports whether this process can use Nebula's hybrid curve and the composite host keys that go
-// with it. It is false in FIPS 140 mode, where the curve's X25519 is not approved, as the 25519 curve's is not.
-//
-// ML-DSA itself is taken to be there: every Go Cryptographic Module from v1.26.0 on has it. A build against v1.0.0,
-// which does not, fails where it is first asked to sign or verify.
-func HybridAvailable() bool {
-	return !fips140.Enabled()
-}
 
 // MLDSA65Ed25519PublicKey is a wrapper around a composite public key that implements the PublicKey interface.
 type MLDSA65Ed25519PublicKey struct {
