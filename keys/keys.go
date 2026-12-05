@@ -7,10 +7,11 @@ import (
 	"fmt"
 )
 
-// Keys contains a set of P256 and X25519/Ed25519 keys. Only one set is used,
-// depending on the network the host is enrolled in. At the time of enrollment
-// clients do not know which curve the network uses, so both keys must be
-// generated.
+// Keys contains a set of keys for each curve a network may use: P256,
+// X25519/Ed25519, and Nebula's hybrid post-quantum curve. Only one set is
+// used, depending on the network the host is enrolled in. At the time of
+// enrollment clients do not know which curve the network uses, so every set
+// must be generated.
 //
 // Nebula keys are returned in PEM format as the public keys is sent off to the
 // DN API and the private Nebula key is written to disk and parsed by the
@@ -27,6 +28,12 @@ type Keys struct {
 	NebulaP256PrivateKeyPEM []byte     // ECDH (Nebula)
 	HostP256PublicKey       PublicKey  // ECDSA (DN API)
 	HostP256PrivateKey      PrivateKey // ECDSA (DN API)
+
+	// Ed25519_MLKEM768_MLDSA65 Curve. Nil in FIPS 140 mode.
+	NebulaX25519MLKEM768PublicKeyPEM  []byte     // X25519 and ML-KEM-768 (Nebula)
+	NebulaX25519MLKEM768PrivateKeyPEM []byte     // X25519 and ML-KEM-768 (Nebula)
+	HostMLDSA65Ed25519PublicKey       PublicKey  // ML-DSA-65 and Ed25519 composite (DN API)
+	HostMLDSA65Ed25519PrivateKey      PrivateKey // ML-DSA-65 and Ed25519 composite (DN API)
 }
 
 func New() (*Keys, error) {
@@ -82,12 +89,27 @@ func New() (*Keys, error) {
 		k.HostEd25519PrivateKey = ed25519PrivateKeyI
 	}
 
+	// The hybrid curve pairs X25519 with ML-KEM-768, so it is no more
+	// available under FIPS than 25519 is. The DN API accepts an enroll
+	// request that omits these keys as well.
+	if !fips140.Enabled() {
+		nebulaPublicKeyPEM, nebulaPrivateKeyPEM, hostPublicKey, hostPrivateKey, err := newKeysHybrid()
+		if err != nil {
+			return nil, err
+		}
+
+		k.NebulaX25519MLKEM768PublicKeyPEM = nebulaPublicKeyPEM
+		k.NebulaX25519MLKEM768PrivateKeyPEM = nebulaPrivateKeyPEM
+		k.HostMLDSA65Ed25519PublicKey = MLDSA65Ed25519PublicKey{hostPublicKey}
+		k.HostMLDSA65Ed25519PrivateKey = MLDSA65Ed25519PrivateKey{hostPrivateKey}
+	}
+
 	return k, nil
 }
 
 // PublicKey is a wrapper around public keys.
 type PublicKey interface {
-	// Unwrap returns the internal public key object (e.g. *ecdsa.PublicKey or ed25519.PublicKey.)
+	// Unwrap returns the internal public key object (*ecdsa.PublicKey, ed25519.PublicKey or RawMLDSA65Ed25519PublicKey.)
 	Unwrap() interface{}
 
 	// MarshalPEM returns the public key in PEM format.
@@ -100,18 +122,20 @@ func NewPublicKey(k any) (PublicKey, error) {
 		return P256PublicKey{k}, nil
 	case ed25519.PublicKey:
 		return Ed25519PublicKey{k}, nil
+	case RawMLDSA65Ed25519PublicKey:
+		return MLDSA65Ed25519PublicKey{k}, nil
 	default:
 		return nil, fmt.Errorf("unsupported public key type: %T", k)
 	}
 }
 
 // PrivateKey is an interface used to generically sign messages regardless of
-// the network curve (P256/25519.)
+// the network curve.
 type PrivateKey interface {
 	// Sign signs the message with the private key and returns the signature.
 	Sign(msg []byte) ([]byte, error)
 
-	// Unwrap returns the internal private key object (e.g. *ecdsa.PrivateKey or ed25519.PrivateKey.)
+	// Unwrap returns the internal private key object (*ecdsa.PrivateKey, ed25519.PrivateKey or RawMLDSA65Ed25519PrivateKey.)
 	Unwrap() interface{}
 
 	// MarshalPEM returns the private key in PEM format.
@@ -127,6 +151,8 @@ func NewPrivateKey(k any) (PrivateKey, error) {
 		return P256PrivateKey{k}, nil
 	case ed25519.PrivateKey:
 		return Ed25519PrivateKey{k}, nil
+	case RawMLDSA65Ed25519PrivateKey:
+		return MLDSA65Ed25519PrivateKey{k}, nil
 	default:
 		return nil, fmt.Errorf("unsupported private key type: %T", k)
 	}

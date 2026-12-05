@@ -200,6 +200,15 @@ func (c *Client) Enroll(ctx context.Context, logger *slog.Logger, code string, h
 		payload.HostPubkeyEd25519 = hostEd25519PublicKeyPEM
 	}
 
+	if newKeys.HostMLDSA65Ed25519PublicKey != nil {
+		hostPublicKeyPEM, err := newKeys.HostMLDSA65Ed25519PublicKey.MarshalPEM()
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		payload.NebulaPubkeyX25519MLKEM768 = newKeys.NebulaX25519MLKEM768PublicKeyPEM
+		payload.HostPubkeyMLDSA65Ed25519 = hostPublicKeyPEM
+	}
+
 	reqID, r, err := callAPI[message.EnrollResponseData](ctx, c, "POST", message.EnrollEndpoint, payload)
 	l := logger.With("reqID", reqID)
 	if err != nil {
@@ -257,8 +266,15 @@ func (c *Client) Enroll(ctx context.Context, logger *slog.Logger, code string, h
 	case message.NetworkCurveP256:
 		privkeyPEM = newKeys.NebulaP256PrivateKeyPEM
 		privkey = newKeys.HostP256PrivateKey
+	case message.NetworkCurveEd25519MLKEM768MLDSA65:
+		privkeyPEM = newKeys.NebulaX25519MLKEM768PrivateKeyPEM
+		privkey = newKeys.HostMLDSA65Ed25519PrivateKey
 	default:
 		return nil, nil, nil, nil, &APIError{e: fmt.Errorf("unsupported curve type: %s", r.Network.Curve), ReqID: reqID}
+	}
+	if privkey == nil {
+		// The network's curve is one this build or mode can not use, so no keys were generated or offered for it.
+		return nil, nil, nil, nil, &APIError{e: fmt.Errorf("curve %s: %w", r.Network.Curve, keys.ErrCurveUnavailable), ReqID: reqID}
 	}
 
 	trustedKeys, err := keys.TrustedKeysFromPEM(r.TrustedKeys)
@@ -331,6 +347,9 @@ func (c *Client) DoUpdate(ctx context.Context, creds keys.Credentials) ([]byte, 
 	// Set the correct keypair based on the current private key type
 	switch creds.PrivateKey.Unwrap().(type) {
 	case ed25519.PrivateKey:
+		if newKeys.HostEd25519PublicKey == nil {
+			return nil, nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
+		}
 		hostPubkeyPEM, err := newKeys.HostEd25519PublicKey.MarshalPEM()
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("failed to marshal Ed25519 public key: %s", err)
@@ -348,6 +367,20 @@ func (c *Client) DoUpdate(ctx context.Context, creds keys.Credentials) ([]byte, 
 		nebulaPrivkeyPEM = newKeys.NebulaP256PrivateKeyPEM
 		msg.HostPubkeyP256 = hostPubkeyPEM
 		msg.NebulaPubkeyP256 = newKeys.NebulaP256PublicKeyPEM
+	case keys.RawMLDSA65Ed25519PrivateKey:
+		if newKeys.HostMLDSA65Ed25519PublicKey == nil {
+			return nil, nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
+		}
+		hostPubkeyPEM, err := newKeys.HostMLDSA65Ed25519PublicKey.MarshalPEM()
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("failed to marshal ML-DSA-65 Ed25519 public key: %s", err)
+		}
+		hostPrivkey = newKeys.HostMLDSA65Ed25519PrivateKey
+		nebulaPrivkeyPEM = newKeys.NebulaX25519MLKEM768PrivateKeyPEM
+		msg.HostPubkeyMLDSA65Ed25519 = hostPubkeyPEM
+		msg.NebulaPubkeyX25519MLKEM768 = newKeys.NebulaX25519MLKEM768PublicKeyPEM
+	default:
+		return nil, nil, nil, nil, fmt.Errorf("unsupported host key type: %T", creds.PrivateKey.Unwrap())
 	}
 
 	// Make API call
@@ -436,6 +469,9 @@ func (c *Client) DoConfigUpdate(ctx context.Context, creds keys.Credentials) ([]
 	// Set the correct keypair based on the current private key type
 	switch creds.PrivateKey.Unwrap().(type) {
 	case ed25519.PrivateKey:
+		if newKeys.HostEd25519PublicKey == nil {
+			return nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
+		}
 		hostPubkeyPEM, err := newKeys.HostEd25519PublicKey.MarshalPEM()
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to marshal Ed25519 public key: %s", err)
@@ -449,6 +485,18 @@ func (c *Client) DoConfigUpdate(ctx context.Context, creds keys.Credentials) ([]
 		}
 		hostPrivkey = newKeys.HostP256PrivateKey
 		msg.HostPubkeyP256 = hostPubkeyPEM
+	case keys.RawMLDSA65Ed25519PrivateKey:
+		if newKeys.HostMLDSA65Ed25519PublicKey == nil {
+			return nil, nil, nil, fmt.Errorf("failed to generate new keys: %w", keys.ErrCurveUnavailable)
+		}
+		hostPubkeyPEM, err := newKeys.HostMLDSA65Ed25519PublicKey.MarshalPEM()
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to marshal ML-DSA-65 Ed25519 public key: %s", err)
+		}
+		hostPrivkey = newKeys.HostMLDSA65Ed25519PrivateKey
+		msg.HostPubkeyMLDSA65Ed25519 = hostPubkeyPEM
+	default:
+		return nil, nil, nil, fmt.Errorf("unsupported host key type: %T", creds.PrivateKey.Unwrap())
 	}
 
 	// Make API call

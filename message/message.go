@@ -23,9 +23,9 @@ const EndpointV1 = "/v1/dnclient"
 
 // RequestV1 is the version 1 DNClient request message.
 // Ver is always 1, HostID is the calling dnclient hostID.
-// Msg is a base64-encoded message, and Signature is an ed25519
-// signature over the message, which can be verified using the
-// host's previously enrolled ed25519 public key.
+// Msg is a base64-encoded message, and Signature is a signature
+// over the message by the host key of the network's curve, which can
+// be verified using the host's previously enrolled public key.
 type RequestV1 struct {
 	Version   int    `json:"version"`
 	HostID    string `json:"hostID"`
@@ -80,11 +80,14 @@ type CheckForUpdateResponse struct {
 
 // DoUpdateRequest is the request sent for a DoUpdate request.
 type DoUpdateRequest struct {
-	HostPubkeyEd25519  []byte `json:"edPubkeyPEM"`         // X25519 (used for key exchange)
-	NebulaPubkeyX25519 []byte `json:"dhPubkeyPEM"`         // Ed25519 (used for signing)
+	HostPubkeyEd25519  []byte `json:"edPubkeyPEM"`         // Ed25519 (used for signing)
+	NebulaPubkeyX25519 []byte `json:"dhPubkeyPEM"`         // X25519 (used for key exchange)
 	HostPubkeyP256     []byte `json:"p256HostPubkeyPEM"`   // P256 (used for signing)
 	NebulaPubkeyP256   []byte `json:"p256NebulaPubkeyPEM"` // P256 (used for key exchange)
-	Nonce              []byte `json:"nonce"`
+	// Hybrid curve: composite ML-DSA-65 Ed25519 (used for signing), X25519 and ML-KEM-768 (used for key exchange)
+	HostPubkeyMLDSA65Ed25519   []byte `json:"mldsa65Ed25519HostPubkeyPEM,omitempty"`
+	NebulaPubkeyX25519MLKEM768 []byte `json:"x25519MLKEM768NebulaPubkeyPEM,omitempty"`
+	Nonce                      []byte `json:"nonce"`
 }
 
 // DoUpdateResponse is the response generated for a DoUpdate request.
@@ -101,9 +104,11 @@ type DoUpdateResponse struct {
 
 // DoConfigUpdateRequest is the request sent for a DoConfigUpdate request.
 type DoConfigUpdateRequest struct {
-	HostPubkeyEd25519 []byte `json:"edPubkeyPEM"`       // X25519 (used for signing)
+	HostPubkeyEd25519 []byte `json:"edPubkeyPEM"`       // Ed25519 (used for signing)
 	HostPubkeyP256    []byte `json:"p256HostPubkeyPEM"` // P256 (used for signing)
-	Nonce             []byte `json:"nonce"`
+	// Hybrid curve: composite ML-DSA-65 Ed25519 (used for signing)
+	HostPubkeyMLDSA65Ed25519 []byte `json:"mldsa65Ed25519HostPubkeyPEM,omitempty"`
+	Nonce                    []byte `json:"nonce"`
 }
 
 // DoConfigUpdateResponse is the response generated for a DoConfigUpdate request.
@@ -220,12 +225,15 @@ const EnrollEndpoint = "/v2/enroll"
 
 // EnrollRequest is issued to the EnrollEndpoint.
 type EnrollRequest struct {
-	Code               string    `json:"code"`
-	NebulaPubkeyX25519 []byte    `json:"dhPubkey"`         // X25519 (used for key exchange)
-	HostPubkeyEd25519  []byte    `json:"edPubkey"`         // Ed25519 (used for signing)
-	NebulaPubkeyP256   []byte    `json:"nebulaPubkeyP256"` // P256 (used for key exchange)
-	HostPubkeyP256     []byte    `json:"hostPubkeyP256"`   // P256 (used for signing)
-	Timestamp          time.Time `json:"timestamp"`
+	Code               string `json:"code"`
+	NebulaPubkeyX25519 []byte `json:"dhPubkey"`         // X25519 (used for key exchange)
+	HostPubkeyEd25519  []byte `json:"edPubkey"`         // Ed25519 (used for signing)
+	NebulaPubkeyP256   []byte `json:"nebulaPubkeyP256"` // P256 (used for key exchange)
+	HostPubkeyP256     []byte `json:"hostPubkeyP256"`   // P256 (used for signing)
+	// Hybrid curve: X25519 and ML-KEM-768 (used for key exchange), composite ML-DSA-65 Ed25519 (used for signing)
+	NebulaPubkeyX25519MLKEM768 []byte    `json:"nebulaPubkeyX25519MLKEM768,omitempty"`
+	HostPubkeyMLDSA65Ed25519   []byte    `json:"hostPubkeyMLDSA65Ed25519,omitempty"`
+	Timestamp                  time.Time `json:"timestamp"`
 
 	// Hostname is the enrolling machine's OS hostname. Optional; informational
 	// only, offered to the server as a suggested host name.
@@ -445,6 +453,8 @@ type NetworkCurve string
 const (
 	NetworkCurve25519 NetworkCurve = "25519"
 	NetworkCurveP256  NetworkCurve = "P256"
+	// NetworkCurveEd25519MLKEM768MLDSA65 is Nebula's hybrid post-quantum curve, named as nebula-cert -curve names it.
+	NetworkCurveEd25519MLKEM768MLDSA65 NetworkCurve = "Ed25519-MLKEM768-MLDSA65"
 )
 
 func (nc *NetworkCurve) UnmarshalJSON(b []byte) error {
@@ -458,6 +468,8 @@ func (nc *NetworkCurve) UnmarshalJSON(b []byte) error {
 		*nc = NetworkCurve25519
 	case "P256":
 		*nc = NetworkCurveP256
+	case "Ed25519-MLKEM768-MLDSA65":
+		*nc = NetworkCurveEd25519MLKEM768MLDSA65
 	default:
 		return errors.New("invalid network curve")
 	}
