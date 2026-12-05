@@ -16,9 +16,15 @@ type rfc10073Vector struct {
 	X5C     []byte `json:"x5c"`
 	SK      []byte `json:"sk"`
 	SKPKCS8 []byte `json:"sk_pkcs8"`
+
+	// M signed with an empty ctx is S, and with Ctx is SWithContext.
+	M            []byte `json:"m"`
+	Ctx          []byte `json:"ctx"`
+	S            []byte `json:"s"`
+	SWithContext []byte `json:"sWithContext"`
 }
 
-func loadRFC10073Vector(t *testing.T) rfc10073Vector {
+func loadRFC10073Vector(t testing.TB) rfc10073Vector {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/rfc10073_mldsa65_ed25519.json")
 	if err != nil {

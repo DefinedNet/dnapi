@@ -10,21 +10,25 @@ import (
 	"github.com/slackhq/nebula/cert"
 )
 
-// compositeMessage returns M' of RFC 10073 §3.2 for message m under SignatureContext:
+// compositeMessage returns M' of RFC 10073 §3.2 for message m under ctx:
 // Prefix || Label || len(ctx) || ctx || SHA-512(m).
-func compositeMessage(m []byte) []byte {
+func compositeMessage(ctx string, m []byte) []byte {
 	sum := sha512.Sum512(m)
-	out := make([]byte, 0, len(compositePrefix)+len(mldsa65Ed25519Label)+1+len(SignatureContext)+len(sum))
+	out := make([]byte, 0, len(compositePrefix)+len(mldsa65Ed25519Label)+1+len(ctx)+len(sum))
 	out = append(out, compositePrefix...)
 	out = append(out, mldsa65Ed25519Label...)
-	out = append(out, byte(len(SignatureContext)))
-	out = append(out, SignatureContext...)
+	out = append(out, byte(len(ctx)))
+	out = append(out, ctx...)
 	return append(out, sum[:]...)
 }
 
 // SignMLDSA65Ed25519 signs msg with a composite private key as id-MLDSA65-Ed25519-SHA512 does (RFC 10073 §3.2), under
 // SignatureContext: ML-DSA-65 over M' with the label as its context, then Ed25519 over M'.
 func SignMLDSA65Ed25519(sk RawMLDSA65Ed25519PrivateKey, msg []byte) ([]byte, error) {
+	return signMLDSA65Ed25519(sk, SignatureContext, msg)
+}
+
+func signMLDSA65Ed25519(sk RawMLDSA65Ed25519PrivateKey, ctx string, msg []byte) ([]byte, error) {
 	if len(sk) != MLDSA65Ed25519PrivateKeySize {
 		return nil, fmt.Errorf("key was not %d bytes, is invalid ML-DSA-65 Ed25519 private key", MLDSA65Ed25519PrivateKeySize)
 	}
@@ -32,7 +36,7 @@ func SignMLDSA65Ed25519(sk RawMLDSA65Ed25519PrivateKey, msg []byte) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	mp := compositeMessage(msg)
+	mp := compositeMessage(ctx, msg)
 	sig, err := mldsaSK.Sign(rand.Reader, mp, &mldsa.Options{Context: mldsa65Ed25519Label})
 	if err != nil {
 		return nil, err
@@ -43,6 +47,10 @@ func SignMLDSA65Ed25519(sk RawMLDSA65Ed25519PrivateKey, msg []byte) ([]byte, err
 // VerifyMLDSA65Ed25519 checks a composite signature of msg made under SignatureContext. Both halves must verify (RFC
 // 10073 §3.3).
 func VerifyMLDSA65Ed25519(pk RawMLDSA65Ed25519PublicKey, msg, sig []byte) bool {
+	return verifyMLDSA65Ed25519(pk, SignatureContext, msg, sig)
+}
+
+func verifyMLDSA65Ed25519(pk RawMLDSA65Ed25519PublicKey, ctx string, msg, sig []byte) bool {
 	if len(pk) != MLDSA65Ed25519PublicKeySize || len(sig) != MLDSA65Ed25519SignatureSize {
 		return false
 	}
@@ -50,7 +58,7 @@ func VerifyMLDSA65Ed25519(pk RawMLDSA65Ed25519PublicKey, msg, sig []byte) bool {
 	if err != nil {
 		return false
 	}
-	mp := compositeMessage(msg)
+	mp := compositeMessage(ctx, msg)
 	if mldsa.Verify(mldsaPK, mp, sig[:mldsa.MLDSA65SignatureSize], &mldsa.Options{Context: mldsa65Ed25519Label}) != nil {
 		return false
 	}
