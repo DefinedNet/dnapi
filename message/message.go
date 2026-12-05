@@ -80,8 +80,8 @@ type CheckForUpdateResponse struct {
 
 // DoUpdateRequest is the request sent for a DoUpdate request.
 type DoUpdateRequest struct {
-	HostPubkeyEd25519  []byte `json:"edPubkeyPEM"`         // X25519 (used for key exchange)
-	NebulaPubkeyX25519 []byte `json:"dhPubkeyPEM"`         // Ed25519 (used for signing)
+	HostPubkeyEd25519  []byte `json:"edPubkeyPEM"`         // Ed25519 (used for signing)
+	NebulaPubkeyX25519 []byte `json:"dhPubkeyPEM"`         // X25519 (used for key exchange)
 	HostPubkeyP256     []byte `json:"p256HostPubkeyPEM"`   // P256 (used for signing)
 	NebulaPubkeyP256   []byte `json:"p256NebulaPubkeyPEM"` // P256 (used for key exchange)
 	// Hybrid curve: composite ML-DSA-65 Ed25519 (used for signing), X25519 and ML-KEM-768 (used for key exchange)
@@ -104,7 +104,7 @@ type DoUpdateResponse struct {
 
 // DoConfigUpdateRequest is the request sent for a DoConfigUpdate request.
 type DoConfigUpdateRequest struct {
-	HostPubkeyEd25519 []byte `json:"edPubkeyPEM"`       // X25519 (used for signing)
+	HostPubkeyEd25519 []byte `json:"edPubkeyPEM"`       // Ed25519 (used for signing)
 	HostPubkeyP256    []byte `json:"p256HostPubkeyPEM"` // P256 (used for signing)
 	// Hybrid curve: composite ML-DSA-65 Ed25519 (used for signing)
 	HostPubkeyMLDSA65Ed25519 []byte `json:"mldsa65Ed25519HostPubkeyPEM,omitempty"`
