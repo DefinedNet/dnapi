@@ -6,6 +6,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+
+	"github.com/slackhq/nebula/cert"
 )
 
 // Networks on Nebula's hybrid post-quantum curve, cert.Curve_Ed25519_MLKEM768_MLDSA65, sign with the composite of
@@ -35,9 +37,6 @@ var ErrCurveUnavailable = errors.New("the network's curve is not available in th
 
 const HostMLDSA65Ed25519PublicKeyBanner = "DEFINED HOST MLDSA65 ED25519 PUBLIC KEY"
 const HostMLDSA65Ed25519PrivateKeyBanner = "DEFINED HOST MLDSA65 ED25519 PRIVATE KEY"
-
-// nebulaMLDSA65Ed25519PublicKeyBanner is the banner Nebula gives the public key of a CA on the hybrid curve.
-const nebulaMLDSA65Ed25519PublicKeyBanner = "NEBULA MLDSA65 ED25519 PUBLIC KEY"
 
 // RawMLDSA65Ed25519PublicKey is a composite public key: the ML-DSA-65 key followed by the Ed25519 key.
 type RawMLDSA65Ed25519PublicKey []byte
@@ -100,7 +99,7 @@ func (key MLDSA65Ed25519TrustedKey) Unwrap() any {
 }
 
 func (key MLDSA65Ed25519TrustedKey) MarshalPEM() ([]byte, error) {
-	return pem.EncodeToMemory(&pem.Block{Type: nebulaMLDSA65Ed25519PublicKeyBanner, Bytes: key.PublicKey}), nil
+	return pem.EncodeToMemory(&pem.Block{Type: cert.MLDSA65Ed25519PublicKeyBanner, Bytes: key.PublicKey}), nil
 }
 
 // MarshalHostMLDSA65Ed25519PublicKey returns a composite host public key in PEM: its SubjectPublicKeyInfo, as the

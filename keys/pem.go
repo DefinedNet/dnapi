@@ -187,7 +187,7 @@ func UnmarshalTrustedKey(b []byte) (TrustedKey, []byte, error) {
 		}
 
 		return Ed25519TrustedKey{ed25519.PublicKey(k.Bytes)}, r, nil
-	case nebulaMLDSA65Ed25519PublicKeyBanner:
+	case cert.MLDSA65Ed25519PublicKeyBanner:
 		if err := checkMLDSA65Ed25519PublicKey(k.Bytes); err != nil {
 			return nil, r, err
 		}
