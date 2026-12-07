@@ -56,8 +56,9 @@ type Server struct {
 
 	expectedRequests []Responder
 
-	expectedEdPubkey   ed25519.PublicKey
-	expectedP256Pubkey *ecdsa.PublicKey
+	expectedEdPubkey             ed25519.PublicKey
+	expectedP256Pubkey           *ecdsa.PublicKey
+	expectedMLDSA65Ed25519Pubkey keys.RawMLDSA65Ed25519PublicKey
 
 	expectedUserAgent string
 
@@ -170,6 +171,12 @@ func (s *Server) handlerEnroll(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+	} else if res.curve == message.NetworkCurveEd25519MLKEM768MLDSA65 {
+		if err := s.SetMLDSA65Ed25519Pubkey(req.HostPubkeyMLDSA65Ed25519); err != nil {
+			s.errors = append(s.errors, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	s.curve = res.curve
@@ -182,8 +189,8 @@ func (s *Server) SetCurve(curve message.NetworkCurve) {
 }
 
 func (s *Server) SetEdPubkey(edPubkeyPEM []byte) error {
-	// hard failure, return
 	edPubkey, rest, err := keys.UnmarshalHostEd25519PublicKey(edPubkeyPEM)
+	// hard failure, return
 	if err != nil {
 		return fmt.Errorf("failed to unmarshal ed pubkey: %w", err)
 	}
@@ -197,9 +204,25 @@ func (s *Server) SetEdPubkey(edPubkeyPEM []byte) error {
 	return nil
 }
 
-func (s *Server) SetP256Pubkey(p256PubkeyPEM []byte) error {
+func (s *Server) SetMLDSA65Ed25519Pubkey(pubkeyPEM []byte) error {
+	pubkey, rest, err := keys.UnmarshalHostMLDSA65Ed25519PublicKey(pubkeyPEM)
 	// hard failure, return
+	if err != nil {
+		return fmt.Errorf("failed to unmarshal ML-DSA-65 Ed25519 pubkey: %w", err)
+	}
+	s.expectedMLDSA65Ed25519Pubkey = pubkey
+
+	// soft failure, log it and avoid bailing the request
+	if len(rest) > 0 {
+		s.errors = append(s.errors, fmt.Errorf("unexpected trailer in ML-DSA-65 Ed25519 pubkey: %s", rest))
+	}
+
+	return nil
+}
+
+func (s *Server) SetP256Pubkey(p256PubkeyPEM []byte) error {
 	pubkey, rest, err := keys.UnmarshalHostP256PublicKey(p256PubkeyPEM)
+	// hard failure, return
 	if err != nil {
 		return fmt.Errorf("failed to unmarshal P256 pubkey: %w", err)
 	}
@@ -271,6 +294,12 @@ func (s *Server) handlerDNClient(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
 			return
 		}
+	case message.NetworkCurveEd25519MLKEM768MLDSA65:
+		if !keys.VerifyMLDSA65Ed25519(s.expectedMLDSA65Ed25519Pubkey, []byte(req.Message), req.Signature) {
+			s.errors = append(s.errors, fmt.Errorf("invalid signature"))
+			http.Error(w, "invalid signature", http.StatusUnauthorized)
+			return
+		}
 	default:
 		s.errors = append(s.errors, fmt.Errorf("invalid curve"))
 		http.Error(w, "invalid curve", http.StatusInternalServerError)
@@ -323,6 +352,12 @@ func (s *Server) handlerDNClient(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+		case message.NetworkCurveEd25519MLKEM768MLDSA65:
+			if err := s.SetMLDSA65Ed25519Pubkey(updateKeys.HostPubkeyMLDSA65Ed25519); err != nil {
+				s.errors = append(s.errors, err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 		default:
 			s.errors = append(s.errors, fmt.Errorf("invalid curve"))
 			http.Error(w, "invalid curve", http.StatusInternalServerError)
@@ -347,6 +382,12 @@ func (s *Server) handlerDNClient(w http.ResponseWriter, r *http.Request) {
 			}
 		case message.NetworkCurveP256:
 			if err := s.SetP256Pubkey(updateKeys.HostPubkeyP256); err != nil {
+				s.errors = append(s.errors, err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		case message.NetworkCurveEd25519MLKEM768MLDSA65:
+			if err := s.SetMLDSA65Ed25519Pubkey(updateKeys.HostPubkeyMLDSA65Ed25519); err != nil {
 				s.errors = append(s.errors, err)
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -590,6 +631,34 @@ func NebulaCACert() (cert.Certificate, ed25519.PrivateKey) {
 	}
 
 	return out, priv
+}
+
+// NebulaCACertHybrid returns a CA on Nebula's hybrid curve, cert.Curve_Ed25519_MLKEM768_MLDSA65, and its composite
+// ML-DSA-65 Ed25519 private key. Hybrid curves are for version 2 certificates only.
+func NebulaCACertHybrid() (cert.Certificate, keys.RawMLDSA65Ed25519PrivateKey) {
+	pub, priv, err := cert.GenerateSigningKeypair(cert.Curve_Ed25519_MLKEM768_MLDSA65)
+	if err != nil {
+		panic(err)
+	}
+
+	nc := cert.TBSCertificate{
+		Version:        cert.Version2,
+		Curve:          cert.Curve_Ed25519_MLKEM768_MLDSA65,
+		Name:           "UnitTesting",
+		Groups:         []string{"testa", "testb"},
+		Networks:       []netip.Prefix{},
+		UnsafeNetworks: []netip.Prefix{},
+		NotBefore:      time.Now(),
+		NotAfter:       time.Now().Add(24 * time.Hour),
+		PublicKey:      pub,
+		IsCA:           true,
+	}
+	out, err := nc.Sign(nil, nc.Curve, priv)
+	if err != nil {
+		panic(err)
+	}
+
+	return out, keys.RawMLDSA65Ed25519PrivateKey(priv)
 }
 
 func NebulaCACertP256() (cert.Certificate, *ecdsa.PrivateKey) {

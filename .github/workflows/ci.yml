@@ -46,8 +46,21 @@ jobs:
       # Exercises the FIPS branch of keys.New() (P256-only key generation).
       # In fips140=only mode crypto/ecdh rejects X25519, so this also guards
       # against a regression that would break enrollment for FIPS builds.
+      # v1.26.0 is the first Go Cryptographic Module with ML-DSA, which the
+      # composite host keys need; v1.0.0 has none.
       - name: Run FIPS key-generation tests
-        run: GOFIPS140=v1.0.0 GODEBUG=fips140=only go test ./keys/...
+        run: GOFIPS140=v1.26.0 GODEBUG=fips140=only go test ./keys/...
+
+      # The client in FIPS mode: the curves keys.New omits there fail with
+      # ErrCurveUnavailable, and a P256 host enrolls and checks signed
+      # responses.
+      - name: Run FIPS client tests
+        run: GOFIPS140=v1.26.0 GODEBUG=fips140=only go test -run 'TestCurveUnavailableFIPS|TestSignedResponseV2/P256' .
+
+      # Nebula leaves the hybrid curve out of builds against v1.0.0, so
+      # keys.New must skip it there even with FIPS mode off.
+      - name: Run key-generation test against v1.0.0 with FIPS off
+        run: GOFIPS140=v1.0.0 GODEBUG=fips140=off go test -run TestNewFIPSAware ./keys/
 
       - name: Report failures to Slack
         if: ${{ always() && github.ref == 'refs/heads/main' }}

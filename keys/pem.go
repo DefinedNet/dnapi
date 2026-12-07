@@ -151,6 +151,14 @@ func UnmarshalHostPrivateKey(b []byte) (PrivateKey, []byte, error) {
 		pk, err := NewPrivateKey(pkey)
 		return pk, r, err
 
+	case HostMLDSA65Ed25519PrivateKeyBanner:
+		pkey, r, err := UnmarshalHostMLDSA65Ed25519PrivateKey(b)
+		if err != nil {
+			return nil, r, err
+		}
+		pk, err := NewPrivateKey(pkey)
+		return pk, r, err
+
 	default:
 		return nil, r, fmt.Errorf("input did not contain a valid private key banner")
 	}
@@ -179,6 +187,11 @@ func UnmarshalTrustedKey(b []byte) (TrustedKey, []byte, error) {
 		}
 
 		return Ed25519TrustedKey{ed25519.PublicKey(k.Bytes)}, r, nil
+	case cert.MLDSA65Ed25519PublicKeyBanner:
+		if err := checkMLDSA65Ed25519PublicKey(k.Bytes); err != nil {
+			return nil, r, err
+		}
+		return MLDSA65Ed25519TrustedKey{RawMLDSA65Ed25519PublicKey(k.Bytes)}, r, nil
 	default:
 		return nil, r, fmt.Errorf("input did not contain a valid public key banner")
 	}
