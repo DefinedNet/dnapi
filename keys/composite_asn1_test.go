@@ -119,6 +119,20 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 		return b
 	}
 	bits := func(b []byte) asn1.BitString { return asn1.BitString{Bytes: b, BitLength: 8 * len(b)} }
+	// within appends DER elements inside the outermost SEQUENCE, where encoding/asn1 ignores any past the struct's
+	// last field.
+	within := func(der []byte, elems ...byte) []byte {
+		t.Helper()
+		var seq asn1.RawValue
+		if _, err := asn1.Unmarshal(der, &seq); err != nil {
+			t.Fatal(err)
+		}
+		seq.Bytes = append(append([]byte{}, seq.Bytes...), elems...)
+		seq.FullBytes = nil
+		return marshal(seq)
+	}
+	// An empty [1] BIT STRING, which reads the same as an absent one.
+	emptyPK := []byte{0x81, 0x01, 0x00}
 	ed25519Alg := pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 3, 101, 112}}
 	withNull := pkix.AlgorithmIdentifier{Algorithm: oidMLDSA65Ed25519SHA512, Parameters: asn1.NullRawValue}
 	otherPK := append([]byte{}, v.PK...)
@@ -132,6 +146,7 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 		"a long key":        marshal(subjectPublicKeyInfo{Algorithm: compositeAlgorithm, PublicKey: bits(append(append([]byte{}, v.PK...), 0))}),
 		"unused bits":       marshal(subjectPublicKeyInfo{Algorithm: compositeAlgorithm, PublicKey: asn1.BitString{Bytes: append(append([]byte{}, v.PK...), 0), BitLength: 8*len(v.PK) + 4}}),
 		"trailing data":     append(append([]byte{}, good...), 0),
+		"an extra element":  within(good, 0x02, 0x01, 0x2a),
 		"a truncated key":   good[:len(good)-1],
 		"the raw key":       v.PK,
 		"nothing":           nil,
@@ -142,6 +157,7 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 	}
 
 	goodSK := marshal(oneAsymmetricKey{Algorithm: compositeAlgorithm, PrivateKey: v.SK})
+	withPK := marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(v.PK)})
 	for name, der := range map[string][]byte{
 		"another algorithm":          marshal(oneAsymmetricKey{Algorithm: ed25519Alg, PrivateKey: v.SK}),
 		"parameters":                 marshal(oneAsymmetricKey{Algorithm: withNull, PrivateKey: v.SK}),
@@ -151,6 +167,10 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 		"a public key at version 0":  marshal(oneAsymmetricKey{Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(v.PK)}),
 		"a public key of wrong size": marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(v.PK[1:])}),
 		"trailing data":              append(append([]byte{}, goodSK...), 0),
+		"an extra element":           within(goodSK, 0x02, 0x01, 0x2a),
+		"an empty public key":        within(marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK}), emptyPK...),
+		"attributes":                 marshal(oneAsymmetricKey{Algorithm: compositeAlgorithm, PrivateKey: v.SK, Attributes: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true}}),
+		"a second public key":        within(withPK, marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, Bytes: append([]byte{0}, v.PK...)})...),
 		"a truncated key":            goodSK[:len(goodSK)-1],
 		"the raw key":                v.SK,
 		"nothing":                    nil,
@@ -161,7 +181,6 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 	}
 
 	// RFC 10073 leaves the public key optional in the private key's form. Its own is accepted; another's is not.
-	withPK := marshal(oneAsymmetricKey{Version: 1, Algorithm: compositeAlgorithm, PrivateKey: v.SK, PublicKey: bits(v.PK)})
 	if sk, err := parsePKCS8MLDSA65Ed25519PrivateKey(withPK); err != nil || !bytes.Equal(sk, v.SK) {
 		t.Errorf("private key carrying its public key: %v", err)
 	}
@@ -177,4 +196,14 @@ func TestCompositeX509FormsRefuse(t *testing.T) {
 	if _, err := marshalPKCS8MLDSA65Ed25519PrivateKey(v.SK[1:]); err == nil {
 		t.Error("a short private key was marshalled")
 	}
+}
+
+func TestMLDSA65Ed25519PublicPanicsOnMalformedKey(t *testing.T) {
+	t.Parallel()
+	defer func() {
+		if recover() == nil {
+			t.Error("Public of a malformed key did not panic")
+		}
+	}()
+	MLDSA65Ed25519PrivateKey{RawMLDSA65Ed25519PrivateKey: make([]byte, 3)}.Public()
 }

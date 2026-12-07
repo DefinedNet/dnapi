@@ -40,6 +40,11 @@ type oneAsymmetricKey struct {
 	PublicKey  asn1.BitString `asn1:"optional,tag:1"`
 }
 
+// errNonCanonical refuses an encoding other than the one the marshallers write. encoding/asn1 ignores elements after
+// a struct's last field and accepts more than one form of some values, so the parsers re-marshal what they read and
+// require the same bytes, to give each key one encoding.
+var errNonCanonical = errors.New("key is not in canonical DER form")
+
 // checkCompositeAlgorithm holds an AlgorithmIdentifier to id-MLDSA65-Ed25519-SHA512 with absent parameters.
 func checkCompositeAlgorithm(alg pkix.AlgorithmIdentifier) error {
 	if !alg.Algorithm.Equal(oidMLDSA65Ed25519SHA512) {
@@ -77,6 +82,9 @@ func parsePKIXMLDSA65Ed25519PublicKey(der []byte) (RawMLDSA65Ed25519PublicKey, e
 	k := spki.PublicKey.RightAlign()
 	if spki.PublicKey.BitLength != 8*MLDSA65Ed25519PublicKeySize || len(k) != MLDSA65Ed25519PublicKeySize {
 		return nil, fmt.Errorf("key was not %d bytes, is invalid ML-DSA-65 Ed25519 public key", MLDSA65Ed25519PublicKeySize)
+	}
+	if canon, err := marshalPKIXMLDSA65Ed25519PublicKey(k); err != nil || !bytes.Equal(canon, der) {
+		return nil, fmt.Errorf("failed to parse public key: %w", errNonCanonical)
 	}
 	return RawMLDSA65Ed25519PublicKey(k), nil
 }
@@ -121,6 +129,16 @@ func parsePKCS8MLDSA65Ed25519PrivateKey(der []byte) (RawMLDSA65Ed25519PrivateKey
 		if own, err := mldsa65Ed25519PublicKey(k); err != nil || !bytes.Equal(own, pub) {
 			return nil, errors.New("failed to parse private key: its public key is not the private key's")
 		}
+	}
+	// Attributes are left out, so a key that carries any is refused: nothing here writes or reads them. So is an
+	// empty public key, which would otherwise marshal back as present.
+	canonKey := oneAsymmetricKey{Version: key.Version, Algorithm: compositeAlgorithm, PrivateKey: key.PrivateKey}
+	if key.PublicKey.BitLength != 0 {
+		canonKey.PublicKey = key.PublicKey
+	}
+	canon, err := asn1.Marshal(canonKey)
+	if err != nil || !bytes.Equal(canon, der) {
+		return nil, fmt.Errorf("failed to parse private key: %w", errNonCanonical)
 	}
 	return k, nil
 }

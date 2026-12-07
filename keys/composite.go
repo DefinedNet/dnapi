@@ -75,11 +75,12 @@ func (k MLDSA65Ed25519PrivateKey) MarshalPEM() ([]byte, error) {
 	return MarshalHostMLDSA65Ed25519PrivateKey(k.RawMLDSA65Ed25519PrivateKey)
 }
 
-// Public returns the key's public key, or nil if the key is malformed.
+// Public returns the key's public key. It panics on a malformed key: the parsers and New only make well-formed ones,
+// and a nil PublicKey would fail later, far from the cause.
 func (k MLDSA65Ed25519PrivateKey) Public() PublicKey {
 	pub, err := mldsa65Ed25519PublicKey(k.RawMLDSA65Ed25519PrivateKey)
 	if err != nil {
-		return nil
+		panic("keys: malformed ML-DSA-65 Ed25519 private key: " + err.Error())
 	}
 	return MLDSA65Ed25519PublicKey{pub}
 }
