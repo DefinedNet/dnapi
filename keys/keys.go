@@ -90,9 +90,10 @@ func New() (*Keys, error) {
 	}
 
 	// The hybrid curve pairs X25519 with ML-KEM-768, so it is no more
-	// available under FIPS than 25519 is. The DN API accepts an enroll
-	// request that omits these keys as well.
-	if !fips140.Enabled() {
+	// available under FIPS than 25519 is, and builds against the v1.0.0
+	// module have no ML-DSA. The DN API accepts an enroll request that
+	// omits these keys as well.
+	if !fips140.Enabled() && hybridBuilt {
 		nebulaPublicKeyPEM, nebulaPrivateKeyPEM, hostPublicKey, hostPrivateKey, err := newKeysHybrid()
 		if err != nil {
 			return nil, err

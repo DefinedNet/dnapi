@@ -51,6 +51,17 @@ jobs:
       - name: Run FIPS key-generation tests
         run: GOFIPS140=v1.26.0 GODEBUG=fips140=only go test ./keys/...
 
+      # The client in FIPS mode: the curves keys.New omits there fail with
+      # ErrCurveUnavailable, and a P256 host enrolls and checks signed
+      # responses.
+      - name: Run FIPS client tests
+        run: GOFIPS140=v1.26.0 GODEBUG=fips140=only go test -run 'TestCurveUnavailableFIPS|TestSignedResponseV2/P256' .
+
+      # Nebula leaves the hybrid curve out of builds against v1.0.0, so
+      # keys.New must skip it there even with FIPS mode off.
+      - name: Run key-generation test against v1.0.0 with FIPS off
+        run: GOFIPS140=v1.0.0 GODEBUG=fips140=off go test -run TestNewFIPSAware ./keys/
+
       - name: Report failures to Slack
         if: ${{ always() && github.ref == 'refs/heads/main' }}
         uses: ravsamhq/notify-slack-action@be814b201e233b2dc673608aa46e5447c8ab13f2 # v2

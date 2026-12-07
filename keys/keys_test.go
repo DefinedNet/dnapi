@@ -15,9 +15,10 @@ import (
 // GODEBUG=fips140=only, crypto/ecdh refuses to generate an X25519 key at all,
 // so generating them would make New() (and therefore enrollment) fail.
 //
-// This test adapts to the mode it runs under. CI exercises both branches by
-// running the package normally (non-FIPS) and again with
-// GOFIPS140=v1.0.0 GODEBUG=fips140=only.
+// This test adapts to the mode it runs under. CI exercises each branch by
+// running the package normally (non-FIPS), with GOFIPS140=v1.26.0
+// GODEBUG=fips140=only, and with GOFIPS140=v1.0.0 GODEBUG=fips140=off, a
+// build without the hybrid curve.
 func TestNewFIPSAware(t *testing.T) {
 	k, err := New()
 	if err != nil {
@@ -32,8 +33,8 @@ func TestNewFIPSAware(t *testing.T) {
 		t.Error("expected P256 host (ECDSA) keys to be generated")
 	}
 
-	// The hybrid curve pairs X25519 with ML-KEM-768, so it is omitted under FIPS as 25519 is.
-	if !fips140.Enabled() {
+	// The hybrid curve pairs X25519 with ML-KEM-768, so it is omitted under FIPS as 25519 is, and from v1.0.0 builds.
+	if !fips140.Enabled() && hybridBuilt {
 		if len(k.NebulaX25519MLKEM768PublicKeyPEM) == 0 || len(k.NebulaX25519MLKEM768PrivateKeyPEM) == 0 {
 			t.Error("expected X25519MLKEM768 Nebula keys to be generated")
 		}
@@ -71,8 +72,8 @@ func TestNewFIPSAware(t *testing.T) {
 // TestMLDSA65Ed25519 covers the composite host key: PEM round trips, signing, and that a signature is bound to its
 // message, its key and SignatureContext.
 func TestMLDSA65Ed25519(t *testing.T) {
-	if fips140.Enabled() {
-		t.Skip("the hybrid curve is not available in FIPS 140 mode")
+	if fips140.Enabled() || !hybridBuilt {
+		t.Skip("the hybrid curve is not available in FIPS 140 mode or this build")
 	}
 
 	k, err := New()

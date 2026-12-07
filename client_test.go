@@ -2095,6 +2095,64 @@ func TestNormalizeIssuer(t *testing.T) {
 	}
 }
 
+// TestCurveUnavailableFIPS checks that in FIPS 140 mode Enroll, DoUpdate and DoConfigUpdate fail with
+// keys.ErrCurveUnavailable on the 25519 and hybrid curves, whose keys keys.New omits there, instead of panicking on a
+// nil key. CI runs it under GODEBUG=fips140=only.
+func TestCurveUnavailableFIPS(t *testing.T) {
+	t.Parallel()
+	if !fips140.Enabled() {
+		t.Skip("covers FIPS 140 mode only")
+	}
+
+	for _, curve := range []message.NetworkCurve{message.NetworkCurve25519, message.NetworkCurveEd25519MLKEM768MLDSA65} {
+		t.Run("Enroll/"+string(curve), func(t *testing.T) {
+			t.Parallel()
+			useragent := "testClient"
+			ts := dnapitest.NewServer(useragent)
+			t.Cleanup(func() { ts.Close() })
+
+			// The test server checks the request's key for the curve it is given, and there is none for this one, so
+			// it checks the P256 key while the response names the unavailable curve.
+			ts.ExpectEnrollment("foobar", message.NetworkCurveP256, func(req message.EnrollRequest) []byte {
+				return jsonMarshal(message.APIResponse[message.EnrollResponseData]{
+					Data: message.EnrollResponseData{
+						HostID:  "host-YQ5WCXXPRTTXV2XDQZSKN5BWYQ",
+						Counter: 1,
+						Network: message.HostNetworkMetadata{Curve: curve},
+					},
+				})
+			})
+
+			c := NewClient(useragent, ts.URL)
+			_, _, _, _, err := c.Enroll(context.Background(), testutil.NewTestLogger(), "foobar", "")
+			require.ErrorIs(t, err, keys.ErrCurveUnavailable)
+			assert.Empty(t, ts.Errors())
+		})
+	}
+
+	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	for name, key := range map[string]keys.PrivateKey{
+		"25519":  keys.Ed25519PrivateKey{PrivateKey: edKey},
+		"hybrid": keys.MLDSA65Ed25519PrivateKey{RawMLDSA65Ed25519PrivateKey: make([]byte, keys.MLDSA65Ed25519PrivateKeySize)},
+	} {
+		creds := keys.Credentials{HostID: "host-YQ5WCXXPRTTXV2XDQZSKN5BWYQ", PrivateKey: key, Counter: 1}
+		// Both fail generating keys, before any request, so no server is needed.
+		c := NewClient("testClient", "http://127.0.0.1:0")
+
+		t.Run("DoUpdate/"+name, func(t *testing.T) {
+			t.Parallel()
+			_, _, _, _, err := c.DoUpdate(context.Background(), creds)
+			require.ErrorIs(t, err, keys.ErrCurveUnavailable)
+		})
+		t.Run("DoConfigUpdate/"+name, func(t *testing.T) {
+			t.Parallel()
+			_, _, _, err := c.DoConfigUpdate(context.Background(), creds)
+			require.ErrorIs(t, err, keys.ErrCurveUnavailable)
+		})
+	}
+}
+
 func TestSignedResponseV2(t *testing.T) {
 	t.Parallel()
 

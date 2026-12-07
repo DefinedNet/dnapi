@@ -29,8 +29,9 @@ const (
 const SignatureContext = "DEFINED API"
 
 // ErrCurveUnavailable is returned when a network's curve has no keys in this process: the 25519 and hybrid curves
-// in FIPS 140 mode, where X25519 is not approved.
-var ErrCurveUnavailable = errors.New("the network's curve is not available in FIPS 140 mode")
+// in FIPS 140 mode, where X25519 is not approved, and the hybrid curve in builds against the Go Cryptographic Module
+// v1.0.0, which has no ML-DSA.
+var ErrCurveUnavailable = errors.New("the network's curve is not available in this build or FIPS 140 mode")
 
 const HostMLDSA65Ed25519PublicKeyBanner = "DEFINED HOST MLDSA65 ED25519 PUBLIC KEY"
 const HostMLDSA65Ed25519PrivateKeyBanner = "DEFINED HOST MLDSA65 ED25519 PRIVATE KEY"
