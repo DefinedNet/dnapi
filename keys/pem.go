@@ -74,7 +74,11 @@ func UnmarshalHostEd25519PublicKey(b []byte) (ed25519.PublicKey, []byte, error) 
 		return nil, r, fmt.Errorf("failed to parse public key: %s", err)
 	}
 
-	return pkey.(ed25519.PublicKey), r, nil
+	ek, ok := pkey.(ed25519.PublicKey)
+	if !ok {
+		return nil, r, fmt.Errorf("public key was not an Ed25519 key")
+	}
+	return ek, r, nil
 }
 
 func UnmarshalHostEd25519PrivateKey(b []byte) (ed25519.PrivateKey, []byte, error) {
@@ -91,7 +95,11 @@ func UnmarshalHostEd25519PrivateKey(b []byte) (ed25519.PrivateKey, []byte, error
 		return nil, r, fmt.Errorf("failed to parse private key: %s", err)
 	}
 
-	return pkey.(ed25519.PrivateKey), r, nil
+	ek, ok := pkey.(ed25519.PrivateKey)
+	if !ok {
+		return nil, r, fmt.Errorf("private key was not an Ed25519 key")
+	}
+	return ek, r, nil
 }
 
 func UnmarshalHostP256PublicKey(b []byte) (*ecdsa.PublicKey, []byte, error) {
@@ -108,7 +116,11 @@ func UnmarshalHostP256PublicKey(b []byte) (*ecdsa.PublicKey, []byte, error) {
 		return nil, r, fmt.Errorf("failed to parse public key: %s", err)
 	}
 
-	return pkey.(*ecdsa.PublicKey), r, nil
+	ek, ok := pkey.(*ecdsa.PublicKey)
+	if !ok || ek.Curve != elliptic.P256() {
+		return nil, r, fmt.Errorf("public key was not a P-256 key")
+	}
+	return ek, r, nil
 }
 
 func UnmarshalHostP256PrivateKey(b []byte) (*ecdsa.PrivateKey, []byte, error) {
@@ -123,6 +135,9 @@ func UnmarshalHostP256PrivateKey(b []byte) (*ecdsa.PrivateKey, []byte, error) {
 	pkey, err := x509.ParseECPrivateKey(k.Bytes)
 	if err != nil {
 		return nil, r, fmt.Errorf("failed to parse private key: %s", err)
+	}
+	if pkey.Curve != elliptic.P256() {
+		return nil, r, fmt.Errorf("private key was not a P-256 key")
 	}
 
 	return pkey, r, nil
